@@ -2,10 +2,11 @@
 
 The apply path may remove raw message rows only when (a) the opt-in flag is on, (b) a full
 SQLite backup succeeded, (c) every candidate row round-tripped through a gzip JSONL archive
-whose readback hash matches the manifest, and (d) inside the delete transaction a full
-eligibility re-scan, the live store-id sets, and a sha256 digest of every live row all
-still match the export manifest. Summary nodes, rollups, lifecycle state, session lineage,
-and ingest-ledger bindings never leave.
+whose readback hash matches the manifest, and (d) inside the delete transaction every manifest
+session is still eligible on a full re-scan, the live store-id sets, and a sha256 digest of
+every live row all still match the export manifest (sessions that newly became eligible after
+the export do not block and are never deleted). Summary nodes, rollups, lifecycle state,
+session lineage, and ingest-ledger bindings never leave.
 """
 
 from __future__ import annotations
@@ -288,9 +289,37 @@ def test_new_live_row_between_export_and_delete_aborts(tmp_path, monkeypatch):
         result = retention.run_archive_apply(engine)
         assert captured["verification"]["error"] is None
         assert result["status"] == "error"
-        assert "eligible scope changed" in result["error"]
+        assert "lost eligibility" in result["error"]
         assert engine._store.connection.execute(
             "SELECT COUNT(*) FROM messages WHERE session_id = 'T'").fetchone()[0] == 4
+    finally:
+        engine.shutdown()
+
+
+def test_unrelated_session_becoming_eligible_does_not_abort(tmp_path, monkeypatch):
+    # A session crossing the age threshold during backup/export widens the live
+    # eligible scope beyond the manifest. That must not block applying the
+    # archived scope: every manifest session is still eligible, only manifest
+    # sessions are deleted, and the late-arriving candidate survives untouched.
+    engine, ids = _apply_engine(tmp_path)
+    captured: dict = {}
+    try:
+        original_verify = retention._verify_archive
+
+        def seed_u_then_verify(archive_path, manifest):
+            captured["verification"] = original_verify(archive_path, manifest)
+            _seed_cold_session(engine, session="U", conversation="conv-u")
+            return captured["verification"]
+
+        monkeypatch.setattr(retention, "_verify_archive", seed_u_then_verify)
+        result = retention.run_archive_apply(engine)
+        assert captured["verification"]["error"] is None
+        assert result["status"] == "ok", result
+        assert result["archived_sessions"] == 1
+        assert engine._store.connection.execute(
+            "SELECT COUNT(*) FROM messages WHERE session_id = 'T'").fetchone()[0] == 0
+        assert engine._store.connection.execute(
+            "SELECT COUNT(*) FROM messages WHERE session_id = 'U'").fetchone()[0] == 3
     finally:
         engine.shutdown()
 

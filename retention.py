@@ -377,10 +377,11 @@ def _delete_archived_rows(engine, manifest: dict[str, Any], *, days: int) -> int
     """Delete exactly the archived raw rows in one transaction; raise on any scope drift.
 
     Three in-transaction re-checks run under the write lock before the first DELETE:
-    a full eligibility re-scan (frontier, pins, coverage, assertion refs, lifecycle and
-    age must still hold), the live store-id set per session, and a sha256 digest of
-    every live row against the export manifest. Any drift raises ArchiveScopeMismatch
-    and the transaction rolls back with the database unchanged.
+    a full eligibility re-scan (every manifest session must still pass the frontier,
+    pin, coverage, assertion-ref, lifecycle and age gates; newly eligible sessions
+    outside the manifest do not block), the live store-id set per session, and a
+    sha256 digest of every live row against the export manifest. Any drift raises
+    ArchiveScopeMismatch and the transaction rolls back with the database unchanged.
     """
     store = engine._store
     conn = store.connection
@@ -395,12 +396,16 @@ def _delete_archived_rows(engine, manifest: dict[str, Any], *, days: int) -> int
                 " no rows were deleted"
             )
         rescoped = {str(item["session_id"]) for item in rescan["candidates"]}
-        if rescoped != set(session_ids):
+        lost = sorted(set(session_ids) - rescoped)
+        if lost:
             raise ArchiveScopeMismatch(
-                "eligible scope changed between export and delete "
-                f"(manifest {len(session_ids)} sessions, live scope {len(rescoped)});"
-                " no rows were deleted"
+                "manifest sessions lost eligibility between export and delete "
+                f"({', '.join(lost)}; manifest {len(session_ids)} sessions,"
+                f" {len(lost)} no longer eligible); no rows were deleted"
             )
+        # Sessions that newly became eligible after the export do NOT abort: they
+        # are simply not in the manifest scope and are left for a future run.
+        # Deletion always covers manifest sessions only (review #3196 round 2).
         for session_id in session_ids:
             facts = manifest["sessions"][session_id]
             digests = facts["row_digests"]
