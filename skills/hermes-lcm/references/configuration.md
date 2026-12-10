@@ -397,6 +397,7 @@ without changing its behavior until removal.
 | `LCM_RECALL_QUERY_TIMEOUT_S` | `float` | `8.0` | — | — |
 | `LCM_EMBEDDING_BACKFILL_TIMEOUT_S` | `float` | `120.0` | — | — |
 | `LCM_EMBEDDING_MAX_BATCH_ITEMS` | `int` | `1000` | — | — |
+| `LCM_EMBEDDING_MAX_INPUT_TOKENS` | `int` | `1024` | `>= 0` | — |
 | `LCM_EMBEDDING_QUERY_SPEND_MAX_CALLS` | `int` | `600` | — | — |
 | `LCM_EMBEDDING_QUERY_SPEND_WINDOW_SECONDS` | `float` | `60.0` | — | — |
 | `LCM_EMBEDDING_QUERY_SPEND_BACKOFF_SECONDS` | `float` | `60.0` | — | — |
