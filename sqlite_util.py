@@ -361,7 +361,9 @@ class _TransactionTrace(PhaseSqlTrace):
 
 def install_transaction_trace(targets, *, home: str = ""):
     """Install the opt-in trace on ``(owner, connection_attribute)`` targets."""
-    if os.environ.get("LCM_TRANSACTION_TRACE", "").strip().lower() not in {"1", "true", "yes", "on"}:
+    from .config import _parse_bool_env
+
+    if not _parse_bool_env("LCM_TRANSACTION_TRACE", False, unknown=False):
         return None
     trace = _TransactionTrace(home=home)
     trace.install(targets)

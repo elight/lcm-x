@@ -94,6 +94,7 @@ BOOLEAN_POLICIES = {
     "LCM_RECORDER_ENABLED": (False, TRUE_VALUES, ()),
     "LCM_IDENTITY_ANCHOR": (True, (), FALSE_VALUES),
     "LCM_FTS_INTEGRITY_BACKGROUND": (True, (), FALSE_VALUES),
+    "LCM_TRANSACTION_TRACE": (False, TRUE_VALUES, FALSE_VALUES),
 }
 
 # Raw readers are scalar/path/credential readers, not boolean policy escapes.
@@ -166,6 +167,7 @@ def test_boolean_policy_inventory():
         ("__init__.py", "name"), ("config.py", "'LCM_IDENTITY_ANCHOR'"),
         ("db_bootstrap.py", "BACKGROUND_INTEGRITY_ENV"),
         ("sender_capture.py", "'LCM_SENDER_CAPTURE'"),
+        ("sqlite_util.py", "'LCM_TRANSACTION_TRACE'"),
     }
     assert derived == BOOLEAN_POLICIES
     assert raw_readers == RAW_READERS
