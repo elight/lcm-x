@@ -1351,6 +1351,10 @@ class LCMEngine(
 
     def _bind_storage(self, db_path: str | Path, hermes_home: str = "") -> None:
         """Bind store/DAG/lifecycle helpers to one SQLite database."""
+        previous_trace = getattr(self, "_transaction_trace", None)
+        if previous_trace is not None:
+            previous_trace.uninstall()
+            self._transaction_trace = None
         self._assertions = None
         self._entities = None
         self._query_views = None
@@ -1397,6 +1401,18 @@ class LCMEngine(
                     model=self._assertion_extraction_model(),
                     timeout_seconds=self._assertion_extraction_timeout(),
                 )
+            from .sqlite_util import install_transaction_trace
+            trace_targets = []
+            for attr in (
+                "_store", "_dag", "_lifecycle", "_assertions", "_entities",
+                "_query_views", "_adaptive_retrieval", "_assertion_extractor",
+            ):
+                helper = getattr(self, attr, None)
+                if helper is not None and hasattr(helper, "_conn"):
+                    trace_targets.append((helper, "_conn"))
+            self._transaction_trace = install_transaction_trace(
+                trace_targets, home=str(hermes_home or "")
+            )
         except Exception:
             self._close_storage()
             raise
@@ -1416,6 +1432,10 @@ class LCMEngine(
 
     def _close_storage(self) -> None:
         """Best-effort close of currently bound SQLite helpers."""
+        trace = getattr(self, "_transaction_trace", None)
+        if trace is not None:
+            trace.uninstall()
+            self._transaction_trace = None
         self._discard_prepared_leaves()
         for attr in (
             "_adaptive_retrieval",
@@ -13840,6 +13860,10 @@ class LCMEngine(
         )
         self._discard_prepared_leaves()
         self._retire_embedding_maintenance(wait=True)
+        trace = getattr(self, "_transaction_trace", None)
+        if trace is not None:
+            trace.uninstall()
+            self._transaction_trace = None
         cleanup = [
             self._unregister_active_engine_binding,
             *(
