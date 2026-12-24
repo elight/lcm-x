@@ -137,8 +137,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          # Native companion --ref must resolve to this published candidate.
-          ref: ${{ github.sha }}
+          # Pin the published PR head: a fork's synthetic merge commit is not
+          # fetchable by the upstream companion source. Event payloads supply
+          # commit SHAs here, not untrusted ref names.
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
 
       - name: Set up Python (qualification harness)
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
