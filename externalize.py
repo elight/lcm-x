@@ -1394,6 +1394,7 @@ def _tool_call_payloads(storage_dir: Path, tool_call_id: str):
                 if entry[1] is not _EVERY_CALL and entry[1] != tool_call_id:
                     continue  # decided without opening: the old scan skips it at its kind or call-id test
             key, parsed, error, opened = _EVERY_CALL, False, None, None
+            payload = {}
             try:
                 with path.open(encoding="utf-8") as handle:
                     opened = _stat_signature(os.fstat(handle.fileno()))
