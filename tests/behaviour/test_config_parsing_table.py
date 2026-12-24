@@ -490,7 +490,9 @@ def test_key_inventory_is_complete():
                     "LCM_ABSOLUTE_THRESHOLD_TOKENS", "LCM_HERMES_BASE_DIR", "LCM_EMBEDDING_API_KEY",
                     "LCM_SENDER_CAPTURE",
                     # Default-off recorder (#2243), read by register() and recorder.py; tests/test_recorder.py.
-                    "LCM_RECORDER_ENABLED", "LCM_RECORDER_DIR", "LCM_RECORDER_MAX_BYTES"})
+                    "LCM_RECORDER_ENABLED", "LCM_RECORDER_DIR", "LCM_RECORDER_MAX_BYTES",
+                    # Transaction tracing is read directly by sqlite_util.py.
+                    "LCM_TRANSACTION_TRACE"})
     assert derive_environment_keys() == covered
 
 
