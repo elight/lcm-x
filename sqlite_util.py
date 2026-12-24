@@ -8,7 +8,9 @@ example the session-end timeout budget).
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -252,7 +254,7 @@ class PhaseSqlTrace:
         try:
             return run(sql, *args)
         finally:
-            if _monotonic() - started >= _SLOW_STATEMENT_SECONDS:
+            if _monotonic() - started >= _SLOW_STATEMENT_SECONDS or getattr(self, "record_all", False):
                 self.slow(started, sql)
 
     def slow(self, started: float, sql: Any) -> None:
@@ -295,7 +297,7 @@ class _TimedConnection:
         try:
             return self._lcm_real.execute(sql, parameters)
         finally:
-            if _monotonic() - started >= _SLOW_STATEMENT_SECONDS:
+            if _monotonic() - started >= _SLOW_STATEMENT_SECONDS or getattr(self._lcm_trace, "record_all", False):
                 self._lcm_trace.slow(started, sql)
 
     def executemany(self, sql, *args):
@@ -329,3 +331,40 @@ class _TimedLock:
 
     def __exit__(self, *exc):
         return self._lcm_real.__exit__(*exc)
+
+
+class _TransactionTrace(PhaseSqlTrace):
+    """Opt-in statement and transaction-boundary recorder for live diagnosis."""
+
+    def __init__(self, home: str = "") -> None:
+        super().__init__()
+        self.record_all = True
+        self.events: list[dict[str, Any]] = []
+        self.home = home
+
+    def slow(self, started: float, sql: Any) -> None:
+        ended = _monotonic()
+        record = {
+            "pid": os.getpid(),
+            "thread": _get_ident(),
+            "home": self.home,
+            "wall_time": time.time(),
+            "start": started,
+            "end": ended,
+            "duration_ms": (ended - started) * 1000,
+            "sql": " ".join(str(sql).split())[:240],
+        }
+        self.events.append(record)
+        logger.info("LCM_TXN_TRACE %s", json.dumps(record, sort_keys=True))
+        super().slow(started, sql)
+
+
+def install_transaction_trace(targets, *, home: str = ""):
+    """Install the opt-in trace on ``(owner, connection_attribute)`` targets."""
+    from .config import _parse_bool_env
+
+    if not _parse_bool_env("LCM_TRANSACTION_TRACE", False, unknown=False):
+        return None
+    trace = _TransactionTrace(home=home)
+    trace.install(targets)
+    return trace

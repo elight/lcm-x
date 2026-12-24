@@ -290,3 +290,61 @@ def test_host_uid_still_refuses_an_enclosing_transaction(message_store: Any) -> 
             owner._host_uid_write(lambda raw: raw.execute("DELETE FROM metadata WHERE key='pending'"))
         assert conn.in_transaction
     assert conn.execute("SELECT value FROM metadata WHERE key='pending'").fetchone() == ("{}",)
+
+
+def test_opt_in_transaction_trace_records_sql_and_commit_times(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from hermes_lcm import sqlite_util
+
+    monkeypatch.setenv("LCM_TRANSACTION_TRACE", "1")
+    conn = sqlite3.connect(tmp_path / "trace.db", isolation_level=None)
+    helper = SimpleNamespace(_conn=conn)
+    trace = sqlite_util.install_transaction_trace([(helper, "_conn")])
+    assert trace is not None
+    try:
+        helper._conn.execute("CREATE TABLE probe (value TEXT)")
+        helper._conn.execute("BEGIN IMMEDIATE")
+        helper._conn.execute("INSERT INTO probe VALUES (?)", ("x",))
+        helper._conn.commit()
+    finally:
+        trace.uninstall()
+        conn.close()
+
+    statements = [event["sql"] for event in trace.events]
+    assert any("BEGIN IMMEDIATE" in statement for statement in statements)
+    assert any("INSERT INTO probe" in statement for statement in statements)
+    assert "COMMIT" in statements
+    assert all(event["duration_ms"] >= 0 for event in trace.events)
+
+
+def test_transaction_trace_records_other_threads(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    import threading
+
+    from hermes_lcm import sqlite_util
+
+    monkeypatch.setenv("LCM_TRANSACTION_TRACE", "1")
+    conn = sqlite3.connect(tmp_path / "trace.db", isolation_level=None, check_same_thread=False)
+    conn.execute("CREATE TABLE probe (value TEXT)")
+    helper = SimpleNamespace(_conn=conn)
+    trace = sqlite_util.install_transaction_trace([(helper, "_conn")])
+    assert trace is not None
+    errors = []
+
+    def worker() -> None:
+        try:
+            helper._conn.execute("BEGIN IMMEDIATE")
+            helper._conn.execute("INSERT INTO probe VALUES (?)", ("worker",))
+            helper._conn.commit()
+        except Exception as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+    trace.uninstall()
+    conn.close()
+
+    assert not errors
+    assert any(event["thread"] != threading.get_ident() for event in trace.events)

@@ -184,6 +184,14 @@ returns a catchable I/O error. Invalid or negative values use the default with
 one WARNING per process. `/lcm doctor` reports effective `sqlite_mmap_bytes`,
 including SQLite's cap. Example: `LCM_SQLITE_MMAP_SIZE=0 hermes` after restarting.
 
+`LCM_TRANSACTION_TRACE` (default `false`, env only) opts in to statement and
+transaction-boundary timing records for diagnosing SQLite write waits. Set
+`LCM_TRANSACTION_TRACE=1` and restart Hermes. Each `LCM_TXN_TRACE` log record is
+JSON with `pid`, `thread`, `home`, `wall_time`, monotonic `start` and `end`,
+`duration_ms`, and a parameter-free `sql` template truncated to 240 characters.
+Statement parameters are not included. The trace is installed only while LCM
+storage is bound and is uninstalled when that storage closes.
+
 Change one tuning variable at a time, then re-check `lcm_status`, context pressure, summary health, latency, and actual answer quality.
 
 The uniform boolean/integer/float environment loader keeps defaults for malformed
